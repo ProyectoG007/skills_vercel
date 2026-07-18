@@ -24,6 +24,7 @@ import {
   buildLocalUpdateSource,
   formatSourceInput,
 } from './update-source.ts';
+import { scanSkillDir, countBySeverity, type ScanFinding } from './scan.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -568,6 +569,50 @@ function printSkippedSkills(skipped: SkippedSkill[]): void {
 }
 
 // ============================================
+// Security Scan for Updates
+// ============================================
+
+/**
+ * Display security scan findings for an updated skill (non-blocking).
+ * Unlike installation, updates show findings but allow proceeding.
+ */
+function displayUpdateSecurityFindings(skillName: string, findings: ScanFinding[]): void {
+  if (findings.length === 0) return;
+
+  const { critical, warning } = countBySeverity(findings);
+  console.log();
+  console.log(`${TEXT}Security check for ${sanitizeMetadata(skillName)}:${RESET}`);
+
+  for (const f of findings) {
+    const badge =
+      f.severity === 'critical' ? `${TEXT}⚠${RESET}  critical` : `${DIM}◦${RESET}  warning `;
+    console.log(`  ${badge} ${f.message} ${DIM}(${f.file}:${f.line})${RESET}`);
+    if (f.snippet) {
+      console.log(`            ${DIM}${f.snippet}${RESET}`);
+    }
+  }
+
+  if (critical > 0) {
+    console.log(`${TEXT}  → ${critical} critical finding(s) detected in this update.${RESET}`);
+  }
+  if (warning > 0) {
+    console.log(`${DIM}  → ${warning} warning(s) found — review the skill before use.${RESET}`);
+  }
+}
+
+/**
+ * Scan an installed skill directory and return any findings.
+ * Best-effort: returns empty array on errors (missing dir, etc).
+ */
+async function scanInstalledSkill(skillDir: string): Promise<ScanFinding[]> {
+  try {
+    return await scanSkillDir(skillDir);
+  } catch {
+    return [];
+  }
+}
+
+// ============================================
 // Project Skills Discovery
 // ============================================
 
@@ -694,15 +739,34 @@ async function updateGlobalSkills(
       );
       continue;
     }
-    const result = spawnSync(process.execPath, [cliEntry, 'add', installUrl, '-g', '-y'], {
-      stdio: ['inherit', 'pipe', 'pipe'],
-      encoding: 'utf-8',
-      shell: process.platform === 'win32',
-    });
+    // Use --skip-scan to avoid blocking on critical findings during update
+    // We'll show security info separately below
+    const result = spawnSync(
+      process.execPath,
+      [cliEntry, 'add', installUrl, '-g', '-y', '--skip-scan'],
+      {
+        stdio: ['inherit', 'pipe', 'pipe'],
+        encoding: 'utf-8',
+        shell: process.platform === 'win32',
+      }
+    );
 
     if (result.status === 0) {
       successCount++;
       console.log(`  ${TEXT}✓${RESET} Updated ${safeName}`);
+
+      // Post-update security scan
+      try {
+        const skillDir = join(homedir(), `.agents/skills/${update.name}`);
+        if (existsSync(skillDir)) {
+          const findings = await scanInstalledSkill(skillDir);
+          if (findings.length > 0) {
+            displayUpdateSecurityFindings(update.name, findings);
+          }
+        }
+      } catch {
+        // Silently skip scan errors
+      }
     } else {
       failCount++;
       console.log(`  ${DIM}✗ Failed to update ${safeName}${RESET}`);
@@ -792,9 +856,10 @@ async function updateProjectSkills(
 
     // Re-clone without -g to install at project scope
     // Pass --skill to scope the install to just the requested skill (not the whole source repo)
+    // Use --skip-scan to avoid blocking; we'll show security info separately
     const result = spawnSync(
       process.execPath,
-      [cliEntry, 'add', installUrl, '--skill', skill.name, '-y'],
+      [cliEntry, 'add', installUrl, '--skill', skill.name, '-y', '--skip-scan'],
       {
         stdio: ['inherit', 'pipe', 'pipe'],
         encoding: 'utf-8',
@@ -805,6 +870,19 @@ async function updateProjectSkills(
     if (result.status === 0) {
       successCount++;
       console.log(`  ${TEXT}✓${RESET} Updated ${safeName}`);
+
+      // Post-update security scan
+      try {
+        const skillDir = join(cwd, '.agents', 'skills', skill.name);
+        if (existsSync(skillDir)) {
+          const findings = await scanInstalledSkill(skillDir);
+          if (findings.length > 0) {
+            displayUpdateSecurityFindings(skill.name, findings);
+          }
+        }
+      } catch {
+        // Silently skip scan errors
+      }
     } else {
       failCount++;
       console.log(`  ${DIM}✗ Failed to update ${safeName}${RESET}`);
