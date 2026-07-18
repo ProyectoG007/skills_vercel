@@ -55,6 +55,8 @@ npx skills add ./my-local-skills
 
 Before installing, `skills add` statically scans skill contents for embedded secrets, dangerous shell pipelines (e.g. `curl | bash`), prompt-injection attempts, and known exfiltration endpoints. Warnings are advisory; critical findings require confirmation in interactive mode and block installation in non-interactive mode (`-y`). After reviewing the findings, use `--skip-scan` to bypass.
 
+See [docs/security-scan.md](docs/security-scan.md) for the full rule reference with examples, the enforcement policy, and how to add new rules.
+
 ### Examples
 
 ```bash
