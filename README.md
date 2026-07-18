@@ -49,6 +49,11 @@ npx skills add ./my-local-skills
 | `--copy`                  | Copy files instead of symlinking to agent directories                                                                                              |
 | `-y, --yes`               | Skip all confirmation prompts                                                                                                                      |
 | `--all`                   | Install all skills to all agents without prompts                                                                                                   |
+| `--skip-scan`             | Skip the local security scan of skill contents                                                                                                     |
+
+### Security Scan
+
+Before installing, `skills add` statically scans skill contents for embedded secrets, dangerous shell pipelines (e.g. `curl | bash`), prompt-injection attempts, and known exfiltration endpoints. Warnings are advisory; critical findings require confirmation in interactive mode and block installation in non-interactive mode (`-y`). After reviewing the findings, use `--skip-scan` to bypass.
 
 ### Examples
 

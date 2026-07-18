@@ -41,6 +41,7 @@ src/
 ├── skill-lock.ts    # Global lock file management (~/.agents/.skill-lock.json)
 ├── local-lock.ts    # Local lock file management (skills-lock.json, checked in)
 ├── sync.ts          # Sync command - crawl node_modules for skills
+├── scan.ts          # Static content security scan (secrets, injection, exfiltration)
 ├── source-parser.ts # Parse git URLs, GitHub shorthand, local paths
 ├── git.ts           # Git clone operations
 ├── telemetry.ts     # Anonymous usage tracking

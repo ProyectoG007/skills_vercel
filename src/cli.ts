@@ -144,6 +144,7 @@ ${BOLD}Add Options:${RESET}
   --copy                 Copy files instead of symlinking to agent directories
   --all                  Shorthand for --skill '*' --agent '*' -y
   --full-depth           Search all subdirectories even when a root SKILL.md exists
+  --skip-scan            Skip the local security scan of skill contents
 
 ${BOLD}Remove Options:${RESET}
   -g, --global           Remove from global scope
