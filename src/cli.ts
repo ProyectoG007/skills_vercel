@@ -13,6 +13,7 @@ import { flushTelemetry } from './telemetry.ts';
 import { isRunningInAgent } from './detect-agent.ts';
 import { runUpdate } from './update.ts';
 import { runUse, parseUseOptions } from './use.ts';
+import { runScan } from './scan-command.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -122,6 +123,10 @@ ${BOLD}Find Options:${RESET}
 ${BOLD}Updates:${RESET}
   update [skills...]   Update skills to latest versions (alias: upgrade)
 
+${BOLD}Security:${RESET}
+  scan <target>        Scan a skill for security issues
+                       e.g. ./my-skill or owner/repo
+
 ${BOLD}Update Options:${RESET}
   -g, --global           Update global skills only
   -p, --project          Update project skills only
@@ -157,7 +162,10 @@ ${BOLD}Remove Options:${RESET}
   -s, --skill <skills>   Specify skills to remove (use '*' for all skills)
   -y, --yes              Skip confirmation prompts
   --all                  Shorthand for --skill '*' --agent '*' -y
-  
+
+${BOLD}Scan Options:${RESET}
+  --json                 Output results as JSON (for CI/automation)
+
 ${BOLD}Experimental Sync Options:${RESET}
   -a, --agent <agents>   Specify agents to install to (use '*' for all agents)
   -y, --yes              Skip confirmation prompts
@@ -320,6 +328,9 @@ async function main(): Promise<void> {
       if (!inAgent) showLogo();
       console.log();
       await runFind(restArgs);
+      break;
+    case 'scan':
+      await runScan(restArgs);
       break;
     case 'init':
       if (!inAgent) showLogo();
