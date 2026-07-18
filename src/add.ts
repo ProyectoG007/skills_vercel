@@ -532,6 +532,26 @@ async function selectAgentsInteractive(options: {
 const version = packageJson.version;
 setVersion(version);
 
+/**
+ * Filter skills based on installation profile.
+ * Minimal and recommended exclude experimental, beta, advanced, and WIP skills.
+ */
+function filterSkillsByProfile(
+  skills: Skill[],
+  profile?: 'minimal' | 'recommended' | 'complete'
+): Skill[] {
+  if (!profile || profile === 'complete') {
+    return skills;
+  }
+
+  const experimentalPatterns = /experimental|beta|advanced|wip|unstable/i;
+  return skills.filter((skill) => {
+    const name = skill.name.toLowerCase();
+    const desc = (skill.description || '').toLowerCase();
+    return !experimentalPatterns.test(name) && !experimentalPatterns.test(desc);
+  });
+}
+
 export interface AddOptions {
   global?: boolean;
   agent?: string[];
@@ -548,6 +568,10 @@ export interface AddOptions {
    * selects the root agent. Implies installing for Eve.
    */
   subagent?: string[];
+  /** Installation profile: minimal, recommended, or complete (default). */
+  profile?: 'minimal' | 'recommended' | 'complete';
+  /** Skip security scan of skill contents. */
+  skipScan?: boolean;
 }
 
 /**
@@ -1332,6 +1356,9 @@ export async function runAdd(args: string[], options: AddOptions = {}): Promise<
 
       selectedSkills = selected as Skill[];
     }
+
+    // Apply profile-based filtering
+    selectedSkills = filterSkillsByProfile(selectedSkills, options.profile);
 
     // Kick off security audit fetch early (non-blocking) so it runs
     // in parallel with agent selection, scope, and mode prompts.
@@ -2173,6 +2200,15 @@ export function parseAddOptions(args: string[]): {
         nextArg = args[i];
       }
       i--; // Back up one since the loop will increment
+    } else if (arg === '--profile') {
+      const profile = args[++i];
+      if (!profile || !['minimal', 'recommended', 'complete'].includes(profile)) {
+        errors.push('--profile must be one of: minimal, recommended, complete');
+      } else {
+        options.profile = profile as 'minimal' | 'recommended' | 'complete';
+      }
+    } else if (arg === '--skip-scan') {
+      options.skipScan = true;
     } else if (arg && !arg.startsWith('-')) {
       source.push(arg);
     }
