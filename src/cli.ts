@@ -25,6 +25,7 @@ import {
   formatSourceInput,
 } from './update-source.ts';
 import { scanSkillDir, countBySeverity, type ScanFinding } from './scan.ts';
+import { runScan } from './scan-command.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -125,6 +126,10 @@ ${BOLD}Manage Skills:${RESET}
 
 ${BOLD}Updates:${RESET}
   update [skills...]   Update skills to latest versions (alias: upgrade)
+
+${BOLD}Security:${RESET}
+  scan <target>        Scan a skill for security issues
+                       e.g. ./my-skill or owner/repo or owner/repo/skillname
 
 ${BOLD}Update Options:${RESET}
   -g, --global           Update global skills only
@@ -1057,6 +1062,10 @@ async function main(): Promise<void> {
     case 'upgrade':
       await runUpdate(restArgs);
       break;
+    case 'scan': {
+      await runScan(restArgs);
+      break;
+    }
     case '--help':
     case '-h':
       showHelp();
