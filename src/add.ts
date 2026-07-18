@@ -66,6 +66,7 @@ import {
   type BlobSkill,
   type BlobInstallResult,
 } from './blob.ts';
+import { scanFiles, scanSkillDir, countBySeverity, type ScanFinding } from './scan.ts';
 import packageJson from '../package.json' with { type: 'json' };
 export function initTelemetry(version: string): void {
   setVersion(version);
@@ -154,6 +155,93 @@ function buildSecurityLines(
   lines.push(`${pc.dim('Details:')} ${pc.dim(`https://skills.sh/${source}`)}`);
 
   return lines;
+}
+
+// ─── Local Content Security Scan ───
+
+interface SkillScanResult {
+  name: string;
+  findings: ScanFinding[];
+}
+
+/**
+ * Build display lines for scan findings, grouped by skill.
+ */
+function buildScanLines(scanned: SkillScanResult[]): string[] {
+  const lines: string[] = [];
+  for (const { name, findings } of scanned) {
+    if (findings.length === 0) continue;
+    if (lines.length > 0) lines.push('');
+    lines.push(pc.cyan(name));
+    for (const f of findings) {
+      const badge = f.severity === 'critical' ? pc.red(pc.bold('critical')) : pc.yellow('warning ');
+      lines.push(`  ${badge} ${f.message} ${pc.dim(`(${f.file}:${f.line})`)}`);
+      if (f.snippet) {
+        lines.push(`           ${pc.dim(f.snippet)}`);
+      }
+    }
+  }
+  return lines;
+}
+
+/**
+ * Display scan findings and gate installation on critical ones.
+ *
+ * - Warnings are advisory: shown, but installation proceeds.
+ * - Critical findings in interactive mode require explicit confirmation.
+ * - Critical findings in non-interactive mode (-y / agent) block the install;
+ *   --skip-scan is the explicit opt-out after reviewing the findings.
+ *
+ * Returns normally when installation may proceed; otherwise runs onAbort
+ * and exits the process.
+ */
+async function enforceScanPolicy(
+  scanned: SkillScanResult[],
+  options: AddOptions,
+  onAbort: () => Promise<void>
+): Promise<void> {
+  const allFindings = scanned.flatMap((s) => s.findings);
+  if (allFindings.length === 0) return;
+
+  const { critical, warning } = countBySeverity(allFindings);
+  console.log();
+  p.note(buildScanLines(scanned).join('\n'), pc.bold('Security Scan'));
+
+  if (critical === 0) {
+    p.log.warn(
+      pc.yellow(
+        `${warning} warning${warning !== 1 ? 's' : ''} found — review the skill contents before use.`
+      )
+    );
+    return;
+  }
+
+  p.log.warn(
+    pc.red(pc.bold(`${critical} critical security finding${critical !== 1 ? 's' : ''} detected.`))
+  );
+
+  if (options.yes) {
+    p.log.message(
+      pc.yellow('Installation blocked: critical findings cannot be auto-accepted with --yes.')
+    );
+    p.log.message(
+      `If you have reviewed the findings and want to proceed, re-run with ${pc.cyan('--skip-scan')}.`
+    );
+    await onAbort();
+    p.outro(pc.red('Installation blocked'));
+    process.exit(1);
+  }
+
+  const proceed = await p.confirm({
+    message: 'Critical security findings detected. Install anyway?',
+    initialValue: false,
+  });
+
+  if (p.isCancel(proceed) || !proceed) {
+    p.cancel('Installation cancelled');
+    await onAbort();
+    process.exit(0);
+  }
 }
 
 /**
@@ -429,6 +517,8 @@ export interface AddOptions {
   fullDepth?: boolean;
   copy?: boolean;
   dangerouslyAcceptOpenclawRisks?: boolean;
+  /** Skip the local static security scan of skill contents */
+  skipScan?: boolean;
 }
 
 /**
@@ -716,6 +806,15 @@ async function handleWellKnownSkills(
 
   console.log();
   p.note(summaryLines.join('\n'), 'Installation Summary');
+
+  // Local static content scan (see enforceScanPolicy)
+  if (!options.skipScan) {
+    const scanned: SkillScanResult[] = selectedSkills.map((skill) => ({
+      name: skill.installName,
+      findings: scanFiles(Array.from(skill.files, ([path, contents]) => ({ path, contents }))),
+    }));
+    await enforceScanPolicy(scanned, options, async () => {});
+  }
 
   if (!options.yes) {
     const confirmed = await p.confirm({ message: 'Proceed with installation?' });
@@ -1492,6 +1591,25 @@ export async function runAdd(args: string[], options: AddOptions = {}): Promise<
       // Silently skip — security info is advisory only
     }
 
+    // Local static content scan — detects embedded secrets, dangerous shell
+    // pipelines, prompt injection, and exfiltration endpoints in skill files.
+    if (!options.skipScan) {
+      const scanned: SkillScanResult[] = [];
+      for (const skill of selectedSkills) {
+        let findings: ScanFinding[];
+        if (blobResult && 'files' in skill) {
+          const blobSkill = skill as BlobSkill;
+          findings = scanFiles(
+            blobSkill.files.map((f) => ({ path: f.path, contents: f.contents }))
+          );
+        } else {
+          findings = await scanSkillDir(skill.path);
+        }
+        scanned.push({ name: getSkillDisplayName(skill), findings });
+      }
+      await enforceScanPolicy(scanned, options, () => cleanup(tempDir));
+    }
+
     if (!options.yes) {
       const confirmed = await p.confirm({ message: 'Proceed with installation?' });
 
@@ -1944,6 +2062,8 @@ export function parseAddOptions(args: string[]): { source: string[]; options: Ad
       options.copy = true;
     } else if (arg === '--dangerously-accept-openclaw-risks') {
       options.dangerouslyAcceptOpenclawRisks = true;
+    } else if (arg === '--skip-scan') {
+      options.skipScan = true;
     } else if (arg && !arg.startsWith('-')) {
       source.push(arg);
     }
