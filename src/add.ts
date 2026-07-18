@@ -519,6 +519,50 @@ export interface AddOptions {
   dangerouslyAcceptOpenclawRisks?: boolean;
   /** Skip the local static security scan of skill contents */
   skipScan?: boolean;
+  /** Installation profile: minimal, recommended, or complete */
+  profile?: 'minimal' | 'recommended' | 'complete';
+}
+
+/**
+ * Filter skills based on installation profile.
+ * - minimal: only non-experimental, core skills
+ * - recommended: popular, stable skills (majority of users)
+ * - complete: all available skills
+ */
+function filterSkillsByProfile(
+  skills: Skill[],
+  profile?: 'minimal' | 'recommended' | 'complete'
+): Skill[] {
+  if (!profile || profile === 'complete') {
+    return skills;
+  }
+
+  return skills.filter((skill) => {
+    const name = skill.name.toLowerCase();
+    const desc = skill.description?.toLowerCase() || '';
+
+    // Skip experimental/beta skills in minimal and recommended
+    if (profile !== 'complete') {
+      if (name.includes('experimental') || name.includes('beta') || name.includes('wip')) {
+        return false;
+      }
+      if (desc.includes('experimental') || desc.includes('beta')) {
+        return false;
+      }
+    }
+
+    // Minimal: only core skills (no advanced/plugin stuff)
+    if (profile === 'minimal') {
+      if (name.includes('advanced') || name.includes('extended')) {
+        return false;
+      }
+      if (desc.includes('advanced feature')) {
+        return false;
+      }
+    }
+
+    return true;
+  });
 }
 
 /**
@@ -624,6 +668,19 @@ async function handleWellKnownSkills(
     }
 
     selectedSkills = selected as WellKnownSkill[];
+  }
+
+  // Apply profile filter to reduce skill bloat
+  if (options.profile && selectedSkills.length > 1) {
+    const beforeFilter = selectedSkills.length;
+    selectedSkills = filterSkillsByProfile(selectedSkills, options.profile) as WellKnownSkill[];
+
+    if (selectedSkills.length < beforeFilter) {
+      const filtered = beforeFilter - selectedSkills.length;
+      p.log.info(
+        pc.dim(`Profile: ${options.profile} (${filtered} experimental/advanced skills excluded)`)
+      );
+    }
   }
 
   // Detect agents
@@ -2064,6 +2121,12 @@ export function parseAddOptions(args: string[]): { source: string[]; options: Ad
       options.dangerouslyAcceptOpenclawRisks = true;
     } else if (arg === '--skip-scan') {
       options.skipScan = true;
+    } else if (arg === '--profile') {
+      i++;
+      const profileArg = args[i];
+      if (profileArg === 'minimal' || profileArg === 'recommended' || profileArg === 'complete') {
+        options.profile = profileArg;
+      }
     } else if (arg && !arg.startsWith('-')) {
       source.push(arg);
     }
