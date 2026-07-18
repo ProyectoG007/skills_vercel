@@ -30,6 +30,27 @@ export interface SearchSkill {
   installs: number;
 }
 
+// Determine if a skill is from an official/trusted source
+function isOfficialSource(source: string): boolean {
+  if (!source) return false;
+  const official = ['vercel-labs', 'anthropic', 'vercel'];
+  return official.some((org) => source.toLowerCase().includes(org));
+}
+
+// Get trust badge for display
+function getTrustBadge(source: string, installs: number): string {
+  if (isOfficialSource(source)) {
+    return ` ${BOLD}★${RESET}${YELLOW} official${RESET}`;
+  }
+  if (installs >= 10000) {
+    return ` ${YELLOW}◆ popular${RESET}`;
+  }
+  if (installs >= 1000) {
+    return ` ${CYAN}◆ trusted${RESET}`;
+  }
+  return '';
+}
+
 // Search via API
 export async function searchSkillsAPI(query: string): Promise<SearchSkill[]> {
   try {
@@ -125,9 +146,10 @@ async function runSearchPrompt(initialQuery = ''): Promise<SearchSkill | null> {
         const source = skill.source ? ` ${DIM}${skill.source}${RESET}` : '';
         const installs = formatInstalls(skill.installs);
         const installsBadge = installs ? ` ${CYAN}${installs}${RESET}` : '';
+        const trustBadge = getTrustBadge(skill.source, skill.installs);
         const loadingIndicator = loading && i === 0 ? ` ${DIM}...${RESET}` : '';
 
-        lines.push(`  ${arrow} ${name}${source}${installsBadge}${loadingIndicator}`);
+        lines.push(`  ${arrow} ${name}${trustBadge}${source}${installsBadge}${loadingIndicator}`);
       }
     }
 
